@@ -64,6 +64,9 @@ def test_same_prompts_and_same_outcomes(condition, greed, monkeypatch):
     b = Recorder(greed)
     ours = ours_engine.Simulation(ours_cfg.SimConfig(),
                                   ours_cfg.Condition(condition), b).run()
+    if condition == "kcpr":
+        # The only extra prompt is the question after the game is over.
+        assert b.seen.pop()[1].startswith("The game is over.")
     assert a.seen == b.seen
     assert theirs["total_rounds_played"] == ours["total_rounds_played"]
     for x, y in zip(theirs["rounds"], ours["rounds"]):
