@@ -29,7 +29,7 @@
   "anthropic/claude-haiku-5.5": {
    "tier": "small",
    "company": "Anthropic",
-   "temperature": 1.0
+   "temperature": null
   },
   "google/gemini-3.5-flash-lite": {
    "tier": "small",
