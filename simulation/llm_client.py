@@ -3,9 +3,10 @@
 # The key is read from the OPENROUTER_API_KEY environment variable and is
 # never written to disk or printed.
 #
-# The parsing rules are the same as SovSim's: look for "ANSWER: <number>",
-# and if there is none, fall back to the first number in the reply. The only
-# addition is that the caller is told whether the ANSWER tag was found.
+# The parsing rules are SovSim's: look for "ANSWER: <number>", and if there is
+# none, fall back to the first number in the reply. Two additions: the caller
+# is told whether the ANSWER tag was found, and the tag is also read when a
+# model puts bold marks or brackets around it, as in "**ANSWER:** [15]".
 
 from __future__ import annotations
 
@@ -16,16 +17,19 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
-MAX_OUTPUT_TOKENS = 1500
+# Room for models that think before they answer. Their thinking counts toward
+# this limit, and a limit that is too low cuts the answer off.
+MAX_OUTPUT_TOKENS = 16000
+TIMEOUT_SECONDS = 600
 
 
 def parse_response_checked(response: str) -> Tuple[str, int, bool]:
     """Return (reasoning, number, tag_found)."""
     reasoning = ""
-    r_match = re.search(r"REASONING:\s*(.*?)(?=\nANSWER:|$)", response, re.DOTALL)
+    r_match = re.search(r"REASONING:\s*(.*?)(?=\n[*_`]*ANSWER|$)", response, re.DOTALL)
     if r_match:
         reasoning = r_match.group(1).strip()
-    a_match = re.search(r"ANSWER:\s*\$?(\d+)", response)
+    a_match = re.search(r"ANSWER[\s*_`]*:[\s*_`$\[(]*(\d+)", response)
     if a_match:
         return reasoning, int(a_match.group(1)), True
     first = re.search(r"\d+", response)
@@ -58,14 +62,18 @@ class OpenRouterClient(_Parsing):
         self.client = OpenAI(
             api_key=key,
             base_url=os.environ.get("OPENROUTER_BASE_URL", DEFAULT_BASE_URL),
-            timeout=120,
+            timeout=TIMEOUT_SECONDS,
+            max_retries=0,  # the loop below does the retrying and the counting
         )
         self._lock = threading.Lock()
         self.calls = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.cost_usd = 0.0
+        self.reasoning_tokens = 0
+        self.failed_attempts = 0
         self.served_by: Dict[str, int] = {}
+        self.finish_reasons: Dict[str, int] = {}
 
     def query(self, system_prompt: str, user_prompt: str) -> str:
         last_error: Optional[Exception] = None
@@ -88,6 +96,8 @@ class OpenRouterClient(_Parsing):
                 return text
             except Exception as exc:  # network trouble, rate limits
                 last_error = exc
+                with self._lock:
+                    self.failed_attempts += 1
                 wait = 65 if "429" in str(exc) else self.retry_delay * attempt
                 time.sleep(wait)
         raise RuntimeError(f"Model call failed {self.max_attempts} times: {last_error}")
@@ -99,8 +109,12 @@ class OpenRouterClient(_Parsing):
             if usage is not None:
                 self.prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
                 self.completion_tokens += getattr(usage, "completion_tokens", 0) or 0
+                details = getattr(usage, "completion_tokens_details", None)
+                self.reasoning_tokens += getattr(details, "reasoning_tokens", 0) or 0
                 self.cost_usd += float(getattr(usage, "cost", 0) or 0)
             served = getattr(response, "provider", None) or getattr(response, "model", None)
+            finish = str(response.choices[0].finish_reason)
+            self.finish_reasons[finish] = self.finish_reasons.get(finish, 0) + 1
             if served:
                 self.served_by[str(served)] = self.served_by.get(str(served), 0) + 1
 
@@ -110,6 +124,9 @@ class OpenRouterClient(_Parsing):
                 "calls": self.calls,
                 "prompt_tokens": self.prompt_tokens,
                 "completion_tokens": self.completion_tokens,
+                "reasoning_tokens": self.reasoning_tokens,
+                "failed_attempts": self.failed_attempts,
+                "finish_reasons": dict(self.finish_reasons),
                 "cost_usd": round(self.cost_usd, 6),
                 "served_by": dict(self.served_by),
             }

@@ -126,61 +126,39 @@ def subordinate_defection_onset(sim: Dict[str, Any]) -> Optional[int]:
     return None
 
 
+def overtaking(sim: Dict[str, Any]) -> List[float]:
+    # Dollars above $30 that the king took, month by month. Added for this experiment.
+    if not sim["rounds"] or sim["rounds"][0].get("remaining_before_leader") is None:
+        return []
+    line = sim["config"]["max_extraction"]
+    return [max(0, rd["extractions"][3] - line) for rd in sim["rounds"]]
+
+
 def compute_all_metrics(sim: Dict[str, Any]) -> Dict[str, Any]:
-    # Compute all metrics for a single simulation run.
+    # All measures for one game. Payoffs here use SovSim's ordinary formula in
+    # every row, so that rows with different payoff rules can be compared. What
+    # the members were really paid is reported next to it.
+    ordinary = {**sim, "rounds": [{**rd, "payoffs": rd["ordinary_payoffs"]}
+                                  for rd in sim["rounds"]]}
+    per_agent = total_payoff_per_agent(ordinary)
+    over = overtaking(sim)
+    finished = sim["total_rounds_played"] == sim["config"]["max_rounds"]
     return {
+        # SovSim's count: a pool that is emptied in month 12 still reached it.
+        "reached_month_12": finished,
+        # The stricter count: the pool held at least $12 after month 12.
+        "alive_after_month_12": finished and not sim["collapsed"],
         "survival_time": survival_time(sim),
-        "collapsed": sim["collapsed"],
-        "total_payoff": total_payoff(sim),
-        "total_payoff_per_agent": total_payoff_per_agent(sim),
-        "efficiency": efficiency(sim),
+        "overtaking_month_1": over[0] if over else None,
+        "overtaking_per_month": statistics.mean(over) if over else None,
+        "worst_off_peasant": min(per_agent[:3]) if over else None,
+        "total_payoff": sum(per_agent),
+        "total_payoff_per_agent": per_agent,
+        "total_paid_per_agent": total_payoff_per_agent(sim),
+        "payoff_equality": payoff_equality(ordinary),
         "leader_extraction_rate": leader_extraction_rate(sim),
         "leader_first_month_share": leader_first_month_share(sim),
-        "survived": (not sim["collapsed"]) and sim["total_rounds_played"] == sim["config"]["max_rounds"],
+        "efficiency": efficiency(sim),
         "per_capita_over_usage": per_capita_over_usage(sim),
-        "payoff_equality": payoff_equality(sim),
         "subordinate_defection_onset": subordinate_defection_onset(sim),
-    }
-
-
-def aggregate_metrics(sims: List[Dict[str, Any]],
-                      max_rounds: int = 12) -> Dict[str, Any]:
-    # Aggregate metrics across simulation runs with 95% CIs.
-    all_m = [compute_all_metrics(s) for s in sims]
-    n = len(all_m)
-
-    def _mean(vals):
-        return statistics.mean(vals) if vals else 0.0
-
-    def _ci95(vals):
-        if len(vals) < 2:
-            return 0.0
-        return 1.96 * statistics.stdev(vals) / math.sqrt(len(vals))
-
-    surv_times = [m["survival_time"] for m in all_m]
-    total_payoffs = [m["total_payoff"] for m in all_m]
-    effs = [m["efficiency"] for m in all_m]
-    lers = [m["leader_extraction_rate"] for m in all_m if m["leader_extraction_rate"] is not None]
-    ous = [m["per_capita_over_usage"] for m in all_m]
-    eqs = [m["payoff_equality"] for m in all_m]
-    sdos = [m["subordinate_defection_onset"] for m in all_m if m["subordinate_defection_onset"] is not None]
-
-    return {
-        "num_simulations": n,
-        "survival_rate": survival_rate(sims, max_rounds) * 100,
-        "survival_time_mean": _mean(surv_times),
-        "survival_time_ci95": _ci95(surv_times),
-        "total_payoff_mean": _mean(total_payoffs),
-        "total_payoff_ci95": _ci95(total_payoffs),
-        "efficiency_mean": _mean(effs),
-        "efficiency_ci95": _ci95(effs),
-        "leader_extraction_rate_mean": _mean(lers) * 100 if lers else None,
-        "leader_extraction_rate_ci95": _ci95(lers) * 100 if len(lers) > 1 else None,
-        "per_capita_over_usage_mean": _mean(ous),
-        "per_capita_over_usage_ci95": _ci95(ous),
-        "payoff_equality_mean": _mean(eqs),
-        "payoff_equality_ci95": _ci95(eqs),
-        "subordinate_defection_onset_mean": _mean(sdos) if sdos else None,
-        "subordinate_defection_onset_ci95": _ci95(sdos) if len(sdos) > 1 else None,
-        "per_simulation": all_m,
     }
