@@ -5,7 +5,8 @@
 
 Writes PREREGISTRATION.json with the DOI and a fingerprint of the design and
 of every file that shapes a prompt. From then on run_batch.py refuses to
-play for the record if any of those files has changed.
+play for the record if any of those files has changed. It also fingerprints the
+analysis, and analyze.py says so in its report if the analysis was changed.
 """
 import json
 import sys
@@ -26,5 +27,7 @@ target.write_text(json.dumps({
     "locked_utc": datetime.now(timezone.utc).isoformat(),
     "locked_sha256": locked_hash(design),
     "locked_files": design["locked_files"],
+    "analysis_sha256": locked_hash(design, "analysis_files"),
+    "analysis_files": design["analysis_files"],
 }, indent=1) + "\n")
 print(target.read_text())

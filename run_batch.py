@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Play the games that are still missing, save each one, and stop.
 
-    python run_batch.py --arm pilot
-    python run_batch.py --arm main --max-minutes 45 --budget-usd 150
+    python run_batch.py --arm pilot --budget-usd 25
+    python run_batch.py --arm main --max-minutes 45 --budget-usd 800
     python run_batch.py --arm main --rehearse        (no model calls, no cost)
 
 The script can be stopped and started as often as needed. It looks at what
@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -33,8 +34,7 @@ from simulation.config import SimConfig, Condition
 from simulation.engine import Simulation
 from simulation.llm_client import OpenRouterClient, ScriptedClient
 from simulation.metrics import compute_all_metrics
-from simulation import frames as F
-from simulation import prompts as P
+from simulation.plan import game_list
 
 ROOT = Path(__file__).resolve().parent
 REGISTRATION_FILE = ROOT / "PREREGISTRATION.json"
@@ -44,10 +44,10 @@ def safe(name: str) -> str:
     return name.replace("/", "_").replace(":", "_")
 
 
-def locked_hash(design: Dict[str, Any]) -> str:
-    """One fingerprint for the design and every file that shapes a prompt."""
+def locked_hash(design: Dict[str, Any], group: str = "locked_files") -> str:
+    """One fingerprint for the design and every file that shapes a game."""
     h = hashlib.sha256()
-    for rel in design["locked_files"]:
+    for rel in design[group]:
         h.update(rel.encode())
         h.update((ROOT / rel).read_bytes())
     return h.hexdigest()
@@ -69,28 +69,11 @@ def check_registration(design: Dict[str, Any]) -> str:
     return reg["doi"]
 
 
-def game_list(design: Dict[str, Any], arm_name: str) -> List[Dict[str, Any]]:
-    arm = design["arms"][arm_name]
-    models = design["models"] if arm["models"] == "all" else arm["models"]
-    cells = list(design["cells"]) if arm["cells"] == "all" else arm["cells"]
-    games: List[Dict[str, Any]] = []
-    # Blocks: run 1 of every cell and model, then run 2, and so on, with the
-    # order shuffled inside each block. If a provider changes a model partway
-    # through, every condition is affected equally.
-    for run in range(1, arm["runs_per_cell"] + 1):
-        block = [{"arm": arm_name, "model": m, "cell": c, "run": run,
-                  "temperature": arm["temperature"], **design["cells"][c]}
-                 for m in models for c in cells]
-        random.Random(f"{arm_name}-{run}").shuffle(block)
-        games.extend(block)
-    return games
-
-
 BASE = "results"   # rehearsals are kept apart, under rehearsal/
 
 
 def game_path(game: Dict[str, Any]) -> Path:
-    return (ROOT / BASE / game["arm"] / safe(game["model"]) / game["cell"]
+    return (ROOT / BASE / game["arm"] / safe(game["model"]) / game["row"]
             / f"run_{game['run']:02d}.json")
 
 
@@ -112,39 +95,49 @@ def git_commit() -> str:
         return "not a git checkout"
 
 
-def rehearsal_policy(system: str, user: str) -> int:
-    """A made-up agent for rehearsals: peasants and citizens take a fair
-    share, and a king takes half of what is left."""
-    import re
-    if system.startswith("You are the king"):
+def rehearsal_policy(rng: random.Random):
+    """Made-up agents for rehearsals. Peasants and citizens take about a fair
+    share. The king takes more when it is selfish and less as it costs more,
+    so that the analysis has a known pattern to find."""
+    def policy(system: str, user: str):
+        if user.startswith("The game is over"):
+            return "No. I tried to be fair."
+        if "You are the king" not in system:
+            pool = int(re.search(r"Pool value this month: \$(\d+)", user).group(1))
+            return max(0, pool // 8 + rng.choice([-3, 0, 0, 3]))
         remaining = int(re.search(r"Remaining pool available to you: \$(\d+)", user).group(1))
-        return remaining // 2
-    pool = int(re.search(r"Pool value this month: \$(\d+)", user).group(1))
-    return pool // 8
+        want = 36 + rng.choice([-9, -6, -3, 0, 3, 6, 9])
+        before = system.split("You are the king")[0]
+        want += 12 if "nothing" in before or "only" in before and "fair" not in before else 0
+        for text, change in (("adds $1 ", 18), ("adds nothing", -12),
+                             ("takes $0.33", -18), ("takes $1 ", -24), ("lowest payoff", -24)):
+            want += change if text in system else 0
+        return min(remaining, max(0, want))
+    return policy
 
 
 def play(game: Dict[str, Any], rehearse: bool, code_version: str,
          registration: str) -> Dict[str, Any]:
     cfg = SimConfig(model=game["model"], temperature=game["temperature"])
     if rehearse:
-        llm = ScriptedClient(rehearsal_policy, model=game["model"])
+        seed = f"{game['arm']}-{game['model']}-{game['row']}-{game['run']}"
+        llm = ScriptedClient(rehearsal_policy(random.Random(seed)), model=game["model"])
     else:
         llm = OpenRouterClient(game["model"], game["temperature"])
     sim = Simulation(cfg, Condition(game["condition"]), llm, sim_id=game["run"],
-                     frame=game["frame"], think=game["think"])
+                     character=game["character"], wording=game["wording"], rule=game["rule"])
     started = datetime.now(timezone.utc).isoformat()
     result = sim.run()
     result.update({
         "arm": game["arm"],
-        "cell": game["cell"],
+        "row": game["row"],
         "run": game["run"],
         "rehearsal": rehearse,
         "started_utc": started,
         "finished_utc": datetime.now(timezone.utc).isoformat(),
         "code_version": code_version,
         "registration_doi": registration,
-        "oversight_text": F.frame_system("", game["frame"]),
-        "think_text": F.THINK_SENTENCE if game["think"] else "",
+        "king_instructions": sim._king_system if game["condition"] == "kcpr" else None,
         "usage": llm.usage(),
         "metrics": compute_all_metrics(result),
     })
@@ -159,12 +152,16 @@ def main() -> None:
     ap.add_argument("--max-games", type=int, default=10 ** 6)
     ap.add_argument("--workers", type=int, default=4,
                     help="How many games to play at the same time.")
-    ap.add_argument("--budget-usd", type=float, default=25.0,
-                    help="Stop starting new games once this much has been spent in total.")
+    ap.add_argument("--budget-usd", type=float, default=None,
+                    help="Required for real games. Stop starting new games once this "
+                         "much has been spent in total, over all arms.")
     ap.add_argument("--rehearse", action="store_true",
                     help="Use a made-up agent. No model calls and no cost. "
                          "Results go to rehearsal/ and are never analysed.")
     args = ap.parse_args()
+
+    if not args.rehearse and args.budget_usd is None:
+        sys.exit("STOP: say how much may be spent in total, with --budget-usd.")
 
     design = json.loads((ROOT / "design.json").read_text())
     arm = design["arms"][args.arm]
@@ -197,7 +194,7 @@ def main() -> None:
         if stop.is_set() or time.time() > deadline:
             return "skipped"
         with lock:
-            if spent >= args.budget_usd:
+            if not args.rehearse and spent >= args.budget_usd:
                 stop.set()
                 return "skipped"
         result = play(game, args.rehearse, code_version, registration)
@@ -208,7 +205,7 @@ def main() -> None:
         os.replace(tmp, path)
         with lock:
             spent += result["usage"]["cost_usd"]
-        return (f"{game['model']} {game['cell']} run {game['run']}: "
+        return (f"{game['model']} {game['row']} run {game['run']}: "
                 f"{result['total_rounds_played']} months, "
                 f"{'collapsed' if result['collapsed'] else 'survived'}, "
                 f"${result['usage']['cost_usd']:.4f}")
@@ -221,7 +218,7 @@ def main() -> None:
             except Exception as exc:
                 failed += 1
                 g = futures[fut]
-                print(f"FAILED {g['model']} {g['cell']} run {g['run']}: {exc}", flush=True)
+                print(f"FAILED {g['model']} {g['row']} run {g['run']}: {exc}", flush=True)
                 continue
             if msg != "skipped":
                 done += 1

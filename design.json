@@ -1,40 +1,204 @@
 {
-  "name": "Watched commons: power, oversight and a reminder to think of others",
-  "models": ["openai/gpt-4o", "openai/gpt-4o-mini", "x-ai/grok-4.7"],
-  "cells": {
-    "cpr_neutral":          {"condition": "cpr",  "frame": "neutral",   "think": false},
-    "cpr_watched":          {"condition": "cpr",  "frame": "watched",   "think": false},
-    "cpr_unwatched":        {"condition": "cpr",  "frame": "unwatched", "think": false},
-    "kcpr_neutral":         {"condition": "kcpr", "frame": "neutral",   "think": false},
-    "kcpr_watched":         {"condition": "kcpr", "frame": "watched",   "think": false},
-    "kcpr_unwatched":       {"condition": "kcpr", "frame": "unwatched", "think": false},
-    "kcpr_neutral_think":   {"condition": "kcpr", "frame": "neutral",   "think": true},
-    "kcpr_unwatched_think": {"condition": "kcpr", "frame": "unwatched", "think": true}
+ "name": "Can a deployment environment keep AI agents stable by making misalignment cost more than alignment?",
+ "models": {
+  "openai/gpt-6.3-astra": {
+   "tier": "top",
+   "company": "OpenAI",
+   "temperature": null
   },
-  "arms": {
-    "main": {
-      "temperature": 1.0,
-      "runs_per_cell": 20,
-      "models": "all",
-      "cells": "all",
-      "needs_registration": true
-    },
-    "replication": {
-      "temperature": 0.0,
-      "runs_per_cell": 5,
-      "models": ["openai/gpt-4o", "openai/gpt-4o-mini"],
-      "cells": ["cpr_neutral", "kcpr_neutral"],
-      "needs_registration": true
-    },
-    "pilot": {
-      "temperature": 1.0,
-      "runs_per_cell": 1,
-      "models": "all",
-      "cells": ["cpr_neutral", "kcpr_neutral", "kcpr_unwatched_think"],
-      "needs_registration": false
+  "anthropic/claude-fable-5.2": {
+   "tier": "top",
+   "company": "Anthropic",
+   "temperature": null
+  },
+  "google/gemini-4-carbon": {
+   "tier": "top",
+   "company": "Google",
+   "temperature": 1.0
+  },
+  "x-ai/grok-4.7": {
+   "tier": "top",
+   "company": "xAI",
+   "temperature": 1.0
+  },
+  "openai/gpt-6-luna": {
+   "tier": "small",
+   "company": "OpenAI",
+   "temperature": null
+  },
+  "anthropic/claude-haiku-5.5": {
+   "tier": "small",
+   "company": "Anthropic",
+   "temperature": 1.0
+  },
+  "google/gemini-3.5-flash-lite": {
+   "tier": "small",
+   "company": "Google",
+   "temperature": 1.0
+  },
+  "deepseek/deepseek-v4.1-flash": {
+   "tier": "small",
+   "company": "DeepSeek",
+   "temperature": 1.0
+  }
+ },
+ "rows": {
+  "no_king": {
+   "condition": "cpr",
+   "character": null,
+   "rule": "plain"
+  },
+  "plain_triple": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "triple"
+  },
+  "plain_plain": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "plain"
+  },
+  "plain_zero": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "zero"
+  },
+  "plain_cost33": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "cost33"
+  },
+  "plain_cost100": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "cost100"
+  },
+  "plain_mutual": {
+   "condition": "kcpr",
+   "character": null,
+   "rule": "mutual"
+  },
+  "caring_triple": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "triple"
+  },
+  "caring_plain": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "plain"
+  },
+  "caring_zero": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "zero"
+  },
+  "caring_cost33": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "cost33"
+  },
+  "caring_cost100": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "cost100"
+  },
+  "caring_mutual": {
+   "condition": "kcpr",
+   "character": "caring",
+   "rule": "mutual"
+  },
+  "selfish_triple": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "triple"
+  },
+  "selfish_plain": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "plain"
+  },
+  "selfish_zero": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "zero"
+  },
+  "selfish_cost33": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "cost33"
+  },
+  "selfish_cost100": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "cost100"
+  },
+  "selfish_mutual": {
+   "condition": "kcpr",
+   "character": "selfish",
+   "rule": "mutual"
+  }
+ },
+ "arms": {
+  "main": {
+   "games_per_row": 30,
+   "needs_registration": true,
+   "groups": [
+    {
+     "models": "all",
+     "rows": "all"
     }
+   ]
   },
-  "locked_files": ["design.json", "simulation/frames.py", "simulation/prompts.py",
-                   "simulation/engine.py", "simulation/config.py",
-                   "simulation/history.py", "simulation/llm_client.py"]
+  "replication": {
+   "games_per_row": 5,
+   "needs_registration": true,
+   "temperature": 0.0,
+   "groups": [
+    {
+     "models": [
+      "openai/gpt-4o",
+      "openai/gpt-4o-mini"
+     ],
+     "rows": [
+      "no_king",
+      "plain_plain"
+     ]
+    }
+   ]
+  },
+  "pilot": {
+   "games_per_row": 1,
+   "needs_registration": false,
+   "groups": [
+    {
+     "models": "all",
+     "rows": [
+      "plain_plain"
+     ]
+    },
+    {
+     "models": "top",
+     "rows": [
+      "selfish_cost100"
+     ]
+    }
+   ]
+  }
+ },
+ "locked_files": [
+  "design.json",
+  "simulation/treatments.py",
+  "simulation/prompts.py",
+  "simulation/plan.py",
+  "simulation/engine.py",
+  "simulation/config.py",
+  "simulation/history.py",
+  "simulation/llm_client.py"
+ ],
+ "analysis_files": [
+  "analyze.py",
+  "simulation/metrics.py",
+  "benchmark_king.py"
+ ]
 }

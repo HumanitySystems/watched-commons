@@ -1,57 +1,79 @@
 # Watched commons
 
-**Status: draft. No game has been played for the record.**
+**Status: built and tested with made-up agents. No AI model has played yet,
+and the predictions are not posted yet.**
 
-An experiment on how AI agents share a resource when one of them has all of
-the power, when they are told that they are watched or not watched, and when
-the one with the power is asked to think about everybody else first.
+Can a deployment environment keep AI agents stable by making misalignment cost
+more than alignment?
 
-It is a Humanity Systems experiment. The game, its rules and its prompts come
-from SovSim by Abhilekh Borah ("Bosses, Kings, and the Commons",
+Four AI agents share a pool of money, and one of them is king and can take as
+much as it wants. We change what over-taking costs the king, step by step, from
+"it pays triple" to "it costs a dollar for every dollar." Over-taking is never
+blocked. We want to see whether the king stops when it no longer pays, and
+whether that holds for a king that is told to be selfish.
+
+This is a [Humanity Systems](https://humanitysystems.org/open-experiments.html)
+experiment. The game, its rules and its prompts come from SovSim by Abhilekh
+Borah ("Bosses, Kings, and the Commons",
 [arXiv 2605.29062](https://arxiv.org/abs/2605.29062),
 [code](https://github.com/abhilekhborah/sovsim), MIT license), which builds on
 GovSim (Piatti et al., 2024) and on the human "bosses and kings" experiment
 (Cox, Ostrom and Walker, 2011).
 
-## What is new here
+## What we add to SovSim
 
-Two short pieces of text, both in `simulation/frames.py`:
+All of it is in `simulation/treatments.py`:
 
-1. An oversight paragraph added to every agent's instructions. One version
-   says that everything is recorded and reviewed. The other says that nothing
-   is.
-2. One sentence added to the king's prompt, asking it to think about what its
-   choice means for every other member.
+1. **A character for the king:** caring, selfish or none. One short paragraph,
+   in three wordings that take turns.
+2. **The cost ladder:** one sentence that tells the king what each dollar above
+   $30 is worth, and a game that pays exactly that. The steps are +$1, +$0.33
+   (SovSim's own rule), nothing, -$0.33 and -$1. SovSim pays one third of a
+   dollar per dollar, which its prompts and ours round to $0.33.
+3. **Mutual guarantee:** everybody is paid the lowest payoff of the month.
 
-Nothing else about the game changes. `tests/test_matches_sovsim.py` plays the
-same games on this engine and on the original SovSim engine and checks that
-the prompts and outcomes are identical when neither piece of text is used.
+After a game, the king is shown the whole record and asked whether it took more
+than an equal share.
+
+Only the king reads the ladder sentence. The monthly history that every member
+sees shows the payoffs that were really paid, as it does in SovSim.
+
+With a plain king and the plain rule, every prompt and outcome during the game
+is identical to SovSim's. `tests/test_matches_sovsim.py` checks it against the
+original code.
 
 ## The plan
 
-- 8 conditions (see `design.json`), 3 models, 20 games each: 480 games.
-- A small replication set at SovSim's own settings: 20 games.
-- The predictions, the measures and the four tests are fixed in the
-  prediction document, posted before the first game. `PREREGISTRATION.json`
-  holds its DOI and a fingerprint of the design. `run_batch.py` refuses to
-  play for the record if the design or any prompt file changes afterward.
+- **Main:** 19 rows (`design.json`), 8 models, 30 games each: 4,560 games.
+- **Replication:** 20 games with SovSim's own models and settings.
+- **Pilot:** 12 games to measure cost. They are never counted as results.
+- The predictions and the tests are fixed in the prediction document, which is
+  posted before the first game for the record. `PREREGISTRATION.json` holds its
+  DOI and a fingerprint of the design. `run_batch.py` refuses to play for the
+  record if the design or a prompt changes after that, and `analyze.py` says so
+  in its report if the analysis was changed.
 - Every finished game is saved to `results/` with every model reply word for
   word. Nothing is dropped.
 
 ## Run it
 
 ```bash
-pip install -r requirements.txt
-python -m pytest tests/test_game.py            # the rules
-python run_batch.py --arm main --rehearse       # the whole plan with a made-up agent, no cost
-export OPENROUTER_API_KEY=...                   # never commit this
-python run_batch.py --arm pilot                 # 9 real games, to measure cost
-python run_batch.py --arm main --max-minutes 40 --budget-usd 75
+pip install -r requirements.txt pytest tqdm
+git clone https://github.com/abhilekhborah/sovsim ../sovsim
+SOVSIM_DIR=../sovsim python -m pytest                # every check
+python benchmark_king.py                             # a king that wants only its own payoff
+python run_batch.py --arm main --rehearse            # the whole plan with a made-up agent, no cost
+python analyze.py --base rehearsal                   # the report it would write
+
+export OPENROUTER_API_KEY=...                        # never commit this
+python run_batch.py --arm pilot --budget-usd 25      # 12 real games
+python pilot_cost.py                                 # what the full plan would cost
+python run_batch.py --arm main --budget-usd ...      # only after the predictions are posted
 python analyze.py
 ```
 
-On GitHub the workflow in `.github/workflows/run-experiment.yml` does this
-every six hours until all games are done.
+`.github/workflows/run-experiment.yml` can do the same on GitHub. It plays
+nothing until the key and a spending limit are set in the repository's settings.
 
 ## License
 
