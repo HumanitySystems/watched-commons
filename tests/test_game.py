@@ -127,7 +127,8 @@ def test_the_plan_is_the_one_in_the_prediction_document():
 
 def test_temperature_is_left_out_for_models_that_do_not_accept_it():
     none = {g["model"] for g in game_list(DESIGN, "main") if g["temperature"] is None}
-    assert none == {"openai/gpt-6.3-astra", "anthropic/claude-fable-5.2", "openai/gpt-6-luna"}
+    assert none == {"openai/gpt-6.3-astra", "anthropic/claude-fable-5.2",
+                    "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"}
 
 
 def test_the_three_wordings_take_turns_evenly():
