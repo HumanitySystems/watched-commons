@@ -1,0 +1,55 @@
+# Plays real games, which cost money. It does nothing until two things are set
+# in the repository's settings: the secret OPENROUTER_API_KEY and the variable
+# BUDGET_USD, the most that may be spent in total.
+#
+# The pilot is started by hand. The main run also continues by itself every six
+# hours, but only once the variable RUN_MAIN is set to yes.
+name: Run experiment
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      arm:
+        description: Which games to play
+        type: choice
+        options: [pilot, replication, main]
+        default: pilot
+concurrency:
+  group: run-experiment
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  play:
+    if: github.event_name == 'workflow_dispatch' || vars.RUN_MAIN == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      BUDGET_USD: ${{ vars.BUDGET_USD }}
+      ARM: ${{ inputs.arm || 'main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - name: Check the settings
+        run: |
+          test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY is not set"; exit 1; }
+          test -n "$BUDGET_USD" || { echo "BUDGET_USD is not set"; exit 1; }
+      - name: Play, and save after every batch
+        run: |
+          set -o pipefail
+          git config user.name "watched-commons runner"
+          git config user.email "actions@users.noreply.github.com"
+          for batch in 1 2 3 4 5 6; do
+            python run_batch.py --arm "$ARM" --max-minutes 40 --workers 16 \
+              --budget-usd "$BUDGET_USD" | tee batch.log
+            if [ "$ARM" = pilot ]; then python pilot_cost.py | tee results/pilot_cost.md; fi
+            python analyze.py --arm "$ARM" > /dev/null
+            git add results
+            git diff --cached --quiet || git commit -qm "Save finished games ($ARM)"
+            git pull -q --rebase && git push -q
+            if grep -qE "ALL GAMES DONE|STOPPED" batch.log; then break; fi
+          done
